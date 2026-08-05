@@ -13,7 +13,11 @@ func getStore(t *testing.T) *Store {
 	if llmKey == "" {
 		t.Skip("skipping test; GEMINI_API_KEY not set")
 	}
-	s, err := New("localhost:6334", "", llm.NewClient(llmKey, ""))
+	llmClient, err := llm.NewClient(context.Background(), llmKey, "")
+	if err != nil {
+		t.Fatalf("failed to create llm client: %v", err)
+	}
+	s, err := New("localhost:6334", "", llmClient)
 	if err != nil {
 		t.Fatalf("failed to create store: %v", err)
 	}

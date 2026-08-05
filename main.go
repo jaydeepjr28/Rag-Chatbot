@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 
@@ -28,7 +29,10 @@ func main() {
 	geminiModel := os.Getenv("GEMINI_MODEL")
 	
 	// Create our connection to the AI using the keys we just loaded
-	aiClient := llm.NewClient(geminiAPIKey, geminiModel)
+	aiClient, err := llm.NewClient(context.Background(), geminiAPIKey, geminiModel)
+	if err != nil {
+		log.Fatalf("Fatal Error: Failed to initialize AI client: %v", err)
+	}
 
 	// 3. Set up Clerk Authentication (User Login System)
 	clerkSecretKey := os.Getenv("CLERK_SECRET_KEY")
