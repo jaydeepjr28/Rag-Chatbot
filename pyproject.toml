@@ -1,0 +1,33 @@
+[project]
+name = "rag-chatbot"
+version = "0.1.0"
+description = "The Stacks — Retrieval-Augmented Generation chatbot powered by FastAPI, LangChain, Gemini, Qdrant, and Clerk"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "clerk-backend-api>=7.1.1",
+    "cloudinary>=1.47.0",
+    "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "langchain-core>=1.8.5",
+    "langchain-google-genai>=4.5.3",
+    "langchain-qdrant>=1.2.0",
+    "langchain-text-splitters>=1.2.0",
+    "pypdf>=7.2.0",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
+    "qdrant-client>=1.15.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
