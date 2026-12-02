@@ -1,11 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import { Workspace } from './App';
-import {
-  ClerkErrorBoundary,
-  isConfiguredClerkKey,
-} from './components/ClerkSetupCard';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App, { Workspace } from './App';
+import AuthForm from './components/AuthForm';
 
 function createMockApi(overrides = {}) {
   return {
@@ -36,6 +33,11 @@ function createMockApi(overrides = {}) {
     ...overrides,
   };
 }
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
 
 describe('Workspace', () => {
   it('loads and displays catalogued documents', async () => {
@@ -104,30 +106,61 @@ describe('Workspace', () => {
   });
 });
 
-describe('Clerk key validation and error boundary', () => {
-  it('rejects placeholder and empty Clerk publishable keys', () => {
-    expect(isConfiguredClerkKey('')).toBe(false);
-    expect(isConfiguredClerkKey('pk_test_replace_me')).toBe(false);
-    expect(isConfiguredClerkKey('pk_test_randomstring')).toBe(false);
-    expect(isConfiguredClerkKey('pk_test_validlookingkey123')).toBe(true);
+describe('JWT Authentication', () => {
+  it('validates short password on Create account', async () => {
+    const user = userEvent.setup();
+    const onAuthenticated = vi.fn();
+    render(<AuthForm onAuthenticated={onAuthenticated} />);
+
+    await user.click(screen.getByRole('tab', { name: 'Create account' }));
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Password'), 'short');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Password must be at least 8 characters.'
+    );
+    expect(onAuthenticated).not.toHaveBeenCalled();
   });
 
-  it('catches ClerkProvider errors in ClerkErrorBoundary', () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    function BrokenProvider() {
-      throw new Error('The publishableKey passed to Clerk is invalid.');
-    }
+  it('signs in, stores JWT, loads workspace, and signs out', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (url === '/api/auth/login') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              token: 'jwt-token-123',
+              user: { id: 'u1', email: 'alice@example.com' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        );
+      }
+      if (url === '/api/documents') {
+        return Promise.resolve(
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
 
-    render(
-      <ClerkErrorBoundary>
-        <BrokenProvider />
-      </ClerkErrorBoundary>
-    );
+    render(<App />);
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Clerk key required');
-    expect(
-      screen.getByText('The publishableKey passed to Clerk is invalid.')
-    ).toBeInTheDocument();
-    consoleSpy.mockRestore();
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Password'), 'supersecret123');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument();
+    expect(localStorage.getItem('rag_chatbot_jwt')).toBe('jwt-token-123');
+    expect(await screen.findByText('No documents indexed yet.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(localStorage.getItem('rag_chatbot_jwt')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalled();
   });
 });

@@ -1,6 +1,34 @@
-"""Pydantic request and response schemas matching the existing API contract."""
+"""Pydantic request and response schemas matching the API contract."""
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class RegisterRequest(BaseModel):
+    """Request body for creating a new user account."""
+
+    email: str = ""
+    password: str = ""
+
+
+class LoginRequest(BaseModel):
+    """Request body for signing in with email and password."""
+
+    email: str = ""
+    password: str = ""
+
+
+class UserSchema(BaseModel):
+    """Public user profile returned by authentication endpoints."""
+
+    id: str
+    email: str
+
+
+class AuthResponse(BaseModel):
+    """JWT token and user profile returned on login or registration."""
+
+    token: str
+    user: UserSchema
 
 
 class DocumentSchema(BaseModel):

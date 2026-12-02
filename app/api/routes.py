@@ -24,6 +24,8 @@ from app.store.store import QdrantStore
 logger = logging.getLogger(__name__)
 
 MAX_HISTORY_MESSAGES = 10
+RETRIEVAL_TOP_K = 12
+RERANK_TOP_N = 4
 
 
 class ChatHistoryStore:
@@ -236,12 +238,16 @@ async def chat(
         )
 
     try:
-        search_results = await store.search(user_id, user_message, max_results=4)
+        candidates = await store.search(user_id, user_message, max_results=RETRIEVAL_TOP_K)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
+
+    search_results = await llm.rerank(
+        user_message, candidates, top_n=RERANK_TOP_N
+    )
 
     if search_results:
         context_text = "".join(

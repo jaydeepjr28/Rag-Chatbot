@@ -5,6 +5,9 @@ import logging
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 
+from app.llm.reranker import DEFAULT_RERANK_TIMEOUT_SECONDS, rerank_candidates
+from app.schemas import SearchResultSchema
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,6 +30,7 @@ class GeminiClient:
                 "WARNING: GEMINI_API_KEY is not set. You won't be able to chat with the AI!"
             )
             self.chat_model: ChatGoogleGenerativeAI | None = None
+            self.rerank_model: ChatGoogleGenerativeAI | None = None
             self.embeddings: GoogleGenerativeAIEmbeddings | None = None
             return
 
@@ -34,6 +38,12 @@ class GeminiClient:
             model=self.model_name,
             google_api_key=api_key,
             timeout=timeout,
+        )
+        self.rerank_model = ChatGoogleGenerativeAI(
+            model=self.model_name,
+            google_api_key=api_key,
+            timeout=min(timeout, DEFAULT_RERANK_TIMEOUT_SECONDS),
+            temperature=0.0,
         )
         self.embeddings = GoogleGenerativeAIEmbeddings(
             model=self.embedding_model_name,
@@ -67,3 +77,19 @@ class GeminiClient:
             raise RuntimeError("GEMINI_API_KEY is not set")
 
         return await self.embeddings.aembed_query(text)
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[SearchResultSchema],
+        top_n: int = 4,
+    ) -> list[SearchResultSchema]:
+        """Rerank retrieved chunks by relevance using Gemini."""
+        model = self.rerank_model if self.rerank_model is not None else self.chat_model
+        return await rerank_candidates(
+            model,
+            query,
+            candidates,
+            top_n=top_n,
+            timeout=min(self.timeout, DEFAULT_RERANK_TIMEOUT_SECONDS),
+        )

@@ -14,7 +14,10 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.0-flash"
     gemini_embedding_model: str = "text-embedding-004"
-    clerk_secret_key: str = ""
+    jwt_secret: str = ""
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 1440
+    database_path: str = "data/users.db"
     qdrant_url: str = ""
     qdrant_api_key: str = ""
     cloudinary_url: str = ""
@@ -34,13 +37,19 @@ def load_settings(env_file: str | Path = ".env") -> Settings:
     raw_timeout = os.getenv("CHAT_TIMEOUT_SECONDS", "").strip()
     chat_timeout = float(raw_timeout) if raw_timeout else 55.0
 
+    raw_expire = os.getenv("JWT_EXPIRE_MINUTES", "").strip()
+    jwt_expire_minutes = int(raw_expire) if raw_expire else 1440
+
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip() or "gemini-2.0-flash",
         gemini_embedding_model=(
             os.getenv("GEMINI_EMBEDDING_MODEL", "").strip() or "text-embedding-004"
         ),
-        clerk_secret_key=os.getenv("CLERK_SECRET_KEY", "").strip(),
+        jwt_secret=os.getenv("JWT_SECRET", "").strip(),
+        jwt_algorithm=os.getenv("JWT_ALGORITHM", "").strip() or "HS256",
+        jwt_expire_minutes=jwt_expire_minutes,
+        database_path=os.getenv("DATABASE_PATH", "").strip() or "data/users.db",
         qdrant_url=os.getenv("QDRANT_URL", "").strip(),
         qdrant_api_key=os.getenv("QDRANT_API_KEY", "").strip(),
         cloudinary_url=os.getenv("CLOUDINARY_URL", "").strip(),

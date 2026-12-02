@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SignIn, SignedIn, SignedOut, UserButton, useAuth } from '@clerk/clerk-react';
-import { createApiClient } from './api/client';
+import { createApiClient, fetchCurrentUser } from './api/client';
+import AuthForm from './components/AuthForm';
 import ChatPanel from './components/ChatPanel';
 import DocumentPanel from './components/DocumentPanel';
+
+const TOKEN_STORAGE_KEY = 'rag_chatbot_jwt';
 
 export function Workspace({ api }) {
   const [documents, setDocuments] = useState([]);
@@ -48,13 +50,72 @@ export function Workspace({ api }) {
   );
 }
 
-function AuthenticatedWorkspace() {
-  const { getToken } = useAuth();
-  const api = useMemo(() => createApiClient(getToken), [getToken]);
-  return <Workspace api={api} />;
-}
-
 export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || '');
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(() =>
+    Boolean(localStorage.getItem(TOKEN_STORAGE_KEY))
+  );
+
+  const handleSignOut = useCallback(() => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setToken('');
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!token) {
+      setCheckingSession(false);
+      setUser(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    if (user) {
+      setCheckingSession(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setCheckingSession(true);
+    fetchCurrentUser(token)
+      .then((profile) => {
+        if (active) {
+          setUser(profile);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setToken('');
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setCheckingSession(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, user]);
+
+  function handleAuthenticated({ token: nextToken, user: nextUser }) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
+    setToken(nextToken);
+    setUser(nextUser);
+  }
+
+  const api = useMemo(
+    () => createApiClient(() => token, handleSignOut),
+    [token, handleSignOut]
+  );
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -62,20 +123,27 @@ export default function App() {
           <span className="brand-mark" aria-hidden="true" />
           <h1>The Stacks</h1>
         </div>
-        <SignedIn>
-          <UserButton />
-        </SignedIn>
+        {user && (
+          <div className="user-bar">
+            <span className="user-email">{user.email}</span>
+            <button type="button" className="btn-secondary" onClick={handleSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
       </header>
 
-      <SignedOut>
+      {checkingSession ? (
         <main className="auth-stage">
-          <SignIn />
+          <p className="session-status">Checking session...</p>
         </main>
-      </SignedOut>
-
-      <SignedIn>
-        <AuthenticatedWorkspace />
-      </SignedIn>
+      ) : user ? (
+        <Workspace api={api} />
+      ) : (
+        <main className="auth-stage">
+          <AuthForm onAuthenticated={handleAuthenticated} />
+        </main>
+      )}
     </div>
   );
 }

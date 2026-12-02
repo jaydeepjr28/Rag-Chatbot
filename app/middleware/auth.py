@@ -1,15 +1,13 @@
-"""Authentication middleware/dependency using Clerk JWT verification."""
+"""JWT authentication dependency for protected FastAPI routes."""
 
 from fastapi import HTTPException, Request, status
-from clerk_backend_api.security import (
-    TokenVerificationError,
-    VerifyTokenOptions,
-    verify_token_async,
-)
+import jwt
+
+from app.auth.jwt import decode_access_token
 
 
 async def require_auth(request: Request) -> str:
-    """Validate the Bearer Clerk session JWT and return the authenticated user ID."""
+    """Validate the Bearer JWT and return the authenticated user ID."""
     auth_header = request.headers.get("Authorization", "")
     if not auth_header:
         raise HTTPException(
@@ -31,24 +29,18 @@ async def require_auth(request: Request) -> str:
         )
 
     settings = request.app.state.settings
-    clerk_secret_key = settings.clerk_secret_key
-    if not clerk_secret_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token: CLERK_SECRET_KEY is not set",
-        )
-
     try:
-        claims = await verify_token_async(
+        claims = decode_access_token(
             token,
-            VerifyTokenOptions(secret_key=clerk_secret_key),
+            secret=settings.jwt_secret,
+            algorithm=settings.jwt_algorithm,
         )
-    except TokenVerificationError as exc:
+    except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {exc}",
+            detail="Invalid token: token expired",
         ) from exc
-    except Exception as exc:
+    except jwt.InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid token: {exc}",

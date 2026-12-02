@@ -1,8 +1,10 @@
 """FastAPI entrypoint for The Stacks RAG Chatbot."""
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 import logging
 from pathlib import Path
+import secrets
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -12,7 +14,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import uvicorn
 
+from app.api.auth_routes import router as auth_router
 from app.api.routes import ChatHistoryStore, router as api_router
+from app.auth.users import UserStore
 from app.config import Settings, load_settings
 from app.llm.gemini import GeminiClient
 from app.store.store import QdrantStore
@@ -25,22 +29,26 @@ logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 FRONTEND_DIST_DIR = BASE_DIR / "frontend" / "dist"
-STATIC_DIR = BASE_DIR / "web" / "static"
 
 
 def create_app(
     settings: Settings | None = None,
     llm_client: GeminiClient | None = None,
     store: QdrantStore | None = None,
+    user_store: UserStore | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         active_settings = settings or load_settings()
-        if not active_settings.clerk_secret_key:
+        if not active_settings.jwt_secret:
             logger.warning(
-                "WARNING: CLERK_SECRET_KEY is not set. User login won't work."
+                "WARNING: JWT_SECRET is not set; generating an ephemeral secret for this process."
+            )
+            active_settings = replace(
+                active_settings,
+                jwt_secret=secrets.token_urlsafe(32),
             )
 
         active_llm = llm_client or GeminiClient(
@@ -50,19 +58,25 @@ def create_app(
             timeout=active_settings.chat_timeout_seconds,
         )
 
-        active_store = store
-        if active_store is None:
-            active_store = QdrantStore(
-                qdrant_url=active_settings.qdrant_url,
-                qdrant_api_key=active_settings.qdrant_api_key,
-                llm_client=active_llm,
-            )
+        active_store = store or QdrantStore(
+            qdrant_url=active_settings.qdrant_url,
+            qdrant_api_key=active_settings.qdrant_api_key,
+            llm_client=active_llm,
+        )
+
+        owns_user_store = user_store is None
+        active_user_store = user_store or UserStore(active_settings.database_path)
 
         application.state.settings = active_settings
         application.state.llm = active_llm
         application.state.store = active_store
+        application.state.users = active_user_store
         application.state.history = ChatHistoryStore()
-        yield
+        try:
+            yield
+        finally:
+            if owns_user_store:
+                active_user_store.close()
 
     application = FastAPI(
         title="The Stacks — RAG Chatbot",
@@ -100,6 +114,7 @@ def create_app(
             content={"error": message},
         )
 
+    application.include_router(auth_router)
     application.include_router(api_router)
 
     if (FRONTEND_DIST_DIR / "index.html").is_file():
@@ -117,20 +132,10 @@ def create_app(
 
         favicon_file = FRONTEND_DIST_DIR / "favicon.svg"
         if favicon_file.is_file():
+
             @application.get("/favicon.svg", include_in_schema=False)
             async def favicon() -> FileResponse:
                 return FileResponse(favicon_file)
-    else:
-        if STATIC_DIR.is_dir():
-            application.mount(
-                "/static",
-                StaticFiles(directory=str(STATIC_DIR)),
-                name="static",
-            )
-
-        @application.get("/", include_in_schema=False)
-        async def index() -> FileResponse:
-            return FileResponse(STATIC_DIR / "index.html")
 
     return application
 
